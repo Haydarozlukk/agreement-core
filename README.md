@@ -1,5 +1,7 @@
 # Agreement Core
 
+**English** | [Türkçe](README.tr.md)
+
 Agreement Core is a domain-focused backend for managing installment agreements, payment allocation,
 remaining balances, and agreement lifecycle transitions with explicit financial consistency rules.
 
