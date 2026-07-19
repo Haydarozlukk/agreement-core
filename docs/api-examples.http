@@ -1,0 +1,50 @@
+@baseUrl = http://localhost:8080/api
+@customerId = replace-after-create
+@agreementId = replace-after-create
+
+### 1. Create a customer
+POST {{baseUrl}}/customers
+Content-Type: application/json
+
+{
+  "customerNumber": "CUS-2026-0001",
+  "name": "Portfolio Customer",
+  "email": "customer@example.com"
+}
+
+### 2. Create a draft agreement
+POST {{baseUrl}}/agreements
+Content-Type: application/json
+
+{
+  "agreementNumber": "AGR-2026-0001",
+  "customerId": "{{customerId}}",
+  "totalAmount": 1000.00,
+  "currency": "TRY",
+  "agreementDate": "2026-07-19",
+  "firstDueDate": "2026-08-01",
+  "installmentCount": 3
+}
+
+### 3. Generate the monthly schedule
+POST {{baseUrl}}/agreements/{{agreementId}}/installment-schedule
+
+### 4. Activate
+POST {{baseUrl}}/agreements/{{agreementId}}/activate
+
+### 5. Record a partial payment
+POST {{baseUrl}}/agreements/{{agreementId}}/payments
+Content-Type: application/json
+
+{
+  "externalPaymentReference": "BANK-2026-0001",
+  "amount": 500.00,
+  "currency": "TRY",
+  "paymentDate": "2026-07-19"
+}
+
+### 6. Inspect current balance and delinquency
+GET {{baseUrl}}/agreements/{{agreementId}}
+
+### 7. Inspect immutable payment allocation history
+GET {{baseUrl}}/agreements/{{agreementId}}/payments?page=0&size=20
