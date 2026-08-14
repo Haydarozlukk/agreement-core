@@ -33,6 +33,13 @@ agreement-core:
   admin-bootstrap:
     username: ${ADMIN_BOOTSTRAP_USERNAME:}
     password: ${ADMIN_BOOTSTRAP_PASSWORD:}
+  penalty:
+    daily-rate: ${PENALTY_DAILY_RATE:0.001}
+  stripe:
+    secret-key: ${STRIPE_SECRET_KEY:}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    success-url: ${STRIPE_SUCCESS_URL:http://localhost:5173/agreements}
+    cancel-url: ${STRIPE_CANCEL_URL:http://localhost:5173/agreements}
 
 springdoc:
   swagger-ui:

@@ -58,6 +58,18 @@ public final class Installment {
         return allocated;
     }
 
+    void deallocate(Money amount) {
+        Objects.requireNonNull(amount, "amount must not be null");
+        if (!amount.isPositive()) {
+            throw new DomainException("INVALID_REVERSAL_AMOUNT", "Reversal amount must be positive");
+        }
+        paidAmount = paidAmount.subtract(amount);
+        status = paidAmount.isZero() ? InstallmentStatus.PENDING
+                : paidAmount.compareTo(this.amount) == 0
+                        ? InstallmentStatus.PAID
+                        : InstallmentStatus.PARTIALLY_PAID;
+    }
+
     public Money remainingAmount() { return amount.subtract(paidAmount); }
     public boolean isOpen() { return status != InstallmentStatus.PAID; }
 

@@ -35,12 +35,24 @@ export interface Agreement {
   installmentCount: number
   lifecycleStatus: 'DRAFT' | 'ACTIVE' | 'CLOSED' | 'CANCELLED'
   delinquencyStatus: 'CURRENT' | 'OVERDUE' | 'NOT_APPLICABLE'
+  accruedPenalty: string
   createdAt: string
   activatedAt: string | null
   closedAt: string | null
   cancelledAt: string | null
   cancellationReason: string | null
   installments: Installment[]
+}
+
+export interface LedgerEntry {
+  id: string
+  account: 'RECEIVABLE' | 'CASH' | 'REVENUE'
+  direction: 'DEBIT' | 'CREDIT'
+  amount: string
+  currency: string
+  referenceType: 'AGREEMENT_ACTIVATED' | 'PAYMENT' | 'PAYMENT_REVERSAL'
+  referenceId: string
+  postedAt: string
 }
 
 export interface PaymentAllocation {

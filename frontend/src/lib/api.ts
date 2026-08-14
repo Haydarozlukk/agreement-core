@@ -1,6 +1,7 @@
 import type {
   Agreement,
   Customer,
+  LedgerEntry,
   LoginResponse,
   Page,
   Payment,
@@ -120,6 +121,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+
+  listLedger: (agreementId: string, page: number, size = 20) =>
+    request<Page<LedgerEntry>>(
+      `/api/agreements/${agreementId}/ledger?${new URLSearchParams({ page: String(page), size: String(size) })}`,
+    ),
+
+  reversePayment: (agreementId: string, paymentId: string, reason: string) =>
+    request<{ id: string; paymentId: string; reason: string; reversedAt: string }>(
+      `/api/agreements/${agreementId}/payments/${paymentId}/reversals`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    ),
+
+  createCheckoutSession: (agreementId: string, input: { amount: string; currency: string }) =>
+    request<{ sessionId: string; checkoutUrl: string }>(
+      `/api/agreements/${agreementId}/payments/checkout-sessions`,
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
 
   listUsers: () => request<StaffUser[]>('/api/users'),
   createUser: (input: { username: string; password: string; role: 'ADMIN' | 'OPERATOR' }) =>

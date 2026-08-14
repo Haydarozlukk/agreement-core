@@ -15,6 +15,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.Currency;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public class PaymentPersistenceAdapter implements PaymentRepository {
@@ -43,6 +44,11 @@ public class PaymentPersistenceAdapter implements PaymentRepository {
             entity.allocations.add(child);
         }
         return toDomain(repository.save(entity));
+    }
+
+    @Override
+    public Optional<Payment> findById(PaymentId id) {
+        return repository.findById(id.value()).map(this::toDomain);
     }
 
     @Override

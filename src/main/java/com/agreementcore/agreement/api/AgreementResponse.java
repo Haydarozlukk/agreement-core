@@ -21,6 +21,7 @@ public record AgreementResponse(
         int installmentCount,
         String lifecycleStatus,
         String delinquencyStatus,
+        BigDecimal accruedPenalty,
         Instant createdAt,
         Instant activatedAt,
         Instant closedAt,
@@ -28,13 +29,14 @@ public record AgreementResponse(
         String cancellationReason,
         List<InstallmentResponse> installments) {
 
-    static AgreementResponse from(Agreement agreement, LocalDate asOfDate) {
+    static AgreementResponse from(Agreement agreement, LocalDate asOfDate, BigDecimal penaltyDailyRate) {
         return new AgreementResponse(agreement.id().value(), agreement.agreementNumber().value(),
                 agreement.customerId().value(), agreement.totalAmount().amount(),
                 agreement.totalAmount().currency().getCurrencyCode(),
                 agreement.remainingBalance().amount(), agreement.agreementDate(),
                 agreement.firstDueDate(), agreement.installmentCount(),
                 agreement.lifecycleStatus().name(), agreement.delinquencyStatus(asOfDate).name(),
+                agreement.accruedPenalty(asOfDate, penaltyDailyRate).amount(),
                 agreement.createdAt(), agreement.activatedAt(), agreement.closedAt(),
                 agreement.cancelledAt(), agreement.cancellationReason() == null
                         ? null : agreement.cancellationReason().value(),

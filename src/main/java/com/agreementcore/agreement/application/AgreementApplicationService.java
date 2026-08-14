@@ -6,6 +6,8 @@ import com.agreementcore.agreement.domain.AgreementNumber;
 import com.agreementcore.agreement.domain.CancellationReason;
 import com.agreementcore.customer.application.CustomerRepository;
 import com.agreementcore.customer.domain.CustomerId;
+import com.agreementcore.ledger.application.LedgerRepository;
+import com.agreementcore.ledger.domain.LedgerBatch;
 import com.agreementcore.shared.application.ApplicationException;
 import com.agreementcore.shared.domain.Money;
 import org.springframework.stereotype.Service;
@@ -19,12 +21,14 @@ import java.util.Objects;
 public class AgreementApplicationService {
     private final AgreementRepository agreementRepository;
     private final CustomerRepository customerRepository;
+    private final LedgerRepository ledgerRepository;
     private final Clock clock;
 
     public AgreementApplicationService(AgreementRepository agreementRepository,
-            CustomerRepository customerRepository, Clock clock) {
+            CustomerRepository customerRepository, LedgerRepository ledgerRepository, Clock clock) {
         this.agreementRepository = agreementRepository;
         this.customerRepository = customerRepository;
+        this.ledgerRepository = ledgerRepository;
         this.clock = clock;
     }
 
@@ -58,7 +62,9 @@ public class AgreementApplicationService {
     public Agreement activate(AgreementId id) {
         Agreement agreement = getRequired(id);
         agreement.activate(clock.instant());
-        return agreementRepository.save(agreement);
+        Agreement saved = agreementRepository.save(agreement);
+        ledgerRepository.save(LedgerBatch.forAgreementActivation(saved.id(), saved.totalAmount(), clock.instant()));
+        return saved;
     }
 
     @Transactional

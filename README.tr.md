@@ -161,6 +161,23 @@ değişkenlerinden oluşturur. Giriş denemeleri kullanıcı adı+IP bazında h�
 değiştirici istek bir `audit_log` tablosuna kaydedilir. Gerekçe için bkz.
 [ADR 0007](docs/adr/0007-authentication-and-authorization.md).
 
+## Finansal derinlik
+
+Bir sözleşmeyi aktifleştirmek, bir ödeme kaydetmek ve bir ödemeyi ters kaydetmek her seferinde
+dengeli bir çift kayıtlı muhasebe grubu (`RECEIVABLE`/`CASH`/`REVENUE`) append-only bir ledger'a
+yazar — bkz. `GET /api/agreements/{id}/ledger`. Bir ters kayıt (`POST .../payments/{paymentId}/reversals`)
+ilgili ödemenin dağıttığı tutarı birebir geri alır ve sözleşme artık tam ödenmemişse
+`CLOSED` durumundaki sözleşmeyi yeniden açar; orijinal ödemenin kendisi değiştirilemez kalır.
+Bir sözleşmenin `accruedPenalty` alanı türetilmiş, bilgilendirme amaçlı sabit günlük oranlı bir
+gecikme cezasıdır (henüz tahsil edilebilir değil — bkz.
+[ADR 0008](docs/adr/0008-late-payment-penalty.md)).
+
+Sandbox modunda bir Stripe Checkout entegrasyonu, istemciye güvenmek yerine ödemenin gerçek
+(test modunda) bir ödeme sayfası üzerinden alınmasını sağlar: checkout-session endpoint'i tutarı
+doğrular, Stripe ödeme sayfasını barındırır ve `POST /api/webhooks/stripe` (JWT değil, imza ile
+doğrulanır) Stripe ödemeyi onayladığında kaydı yapar. Bkz. [`docs/stripe-sandbox.md`](docs/stripe-sandbox.md)
+— çalıştırmak için kendi Stripe test anahtarınız gerekir.
+
 ## Yerelde çalıştırma
 
 Gereksinimler: JDK 21+, Node 20+ ve yerel PostgreSQL container'ı için Docker. Maven Wrapper projeye
@@ -220,6 +237,10 @@ Caddy sağlar. `.github/workflows/cd.yml`, `main`'e her push'ta her iki image'ı
 | `GET` | `/api/customers/{id}/agreements` | Müşterinin sözleşmelerini listeler |
 | `POST` | `/api/agreements/{id}/payments` | Ödemeyi kaydeder ve dağıtır |
 | `GET` | `/api/agreements/{id}/payments` | Değiştirilemez ödeme geçmişini sayfalar |
+| `POST` | `/api/agreements/{id}/payments/{paymentId}/reversals` | Bir ödemeyi ters kaydeder (örn. karşılıksız çek) |
+| `GET` | `/api/agreements/{id}/ledger` | Çift kayıtlı ledger'ı sayfalar |
+| `POST` | `/api/agreements/{id}/payments/checkout-sessions` | Stripe Checkout oturumu oluşturur (sandbox) |
+| `POST` | `/api/webhooks/stripe` | Stripe'ın tamamlanan checkout'u onaylamak için çağırdığı endpoint |
 
 Çalıştırılabilir istek akışı [`docs/api-examples.http`](docs/api-examples.http) dosyasındadır. İş kuralı
 hataları sabit bir `errorCode` içeren `application/problem+json` gövdesi kullanır. Optimistic locking ve
@@ -236,8 +257,13 @@ unique kayıt çakışmaları HTTP 409; biçimsel olarak geçerli olup domain ku
 - `MockMvc` tabanlı bir güvenlik testi gerçek filter chain'i sürer: kimliksiz istek reddi, geçersiz
   kimlik bilgileri, uçtan uca giriş-sonra-kimlikli-istek akışı, rol zorlaması (`ADMIN` / `OPERATOR`)
   ve giriş hız sınırlaması.
-- Birim testleri JWT üretme/ayrıştırma/kurcalama ve giriş hız sınırlayıcısının kilitleme penceresini
-  kapsar.
+- Birim testleri JWT üretme/ayrıştırma/kurcalama, giriş hız sınırlayıcısının kilitleme penceresi, ödeme
+  ters kaydı (kapanmış bir sözleşmeyi yeniden açma dahil) ve gecikme cezası hesaplamasını kapsar.
+- Bir workflow entegrasyon testi tam bir aktifleştir → öde → ters kayıt döngüsü çalıştırıp ortaya çıkan
+  ledger'ın dengeli olduğunu (borç = alacak) doğrular.
+- Bir Stripe webhook testi, `stripe-java`'nın kendi test-imzalama yardımcısını kullanarak imza
+  kabul/red mantığını doğrular — bu kısım için gerçek bir Stripe hesabı gerekmez (gerçek hesap
+  gerektiren kısımlar için bkz. [`docs/stripe-sandbox.md`](docs/stripe-sandbox.md)).
 - PostgreSQL Testcontainers testi migration'ı gerçek veritabanı motorunda doğrular. Docker olmayan
   makinelerde otomatik atlanır ve GitHub Actions üzerinde çalışır.
 - H2 yalnızca hızlı yerel geri bildirim için test profilinde bulunur; üretim yapılandırması PostgreSQL'i hedefler.
@@ -253,6 +279,7 @@ Modelin arkasındaki kararlar [`docs/adr`](docs/adr) dizininde kayıtlıdır:
 - Bilinçli MVP kapsam kararları
 - Aylık vade tarihi politikası
 - İki personel rollü stateless JWT kimlik doğrulaması
+- Türetilmiş, bilgilendirme amaçlı gecikme cezası
 
 ## Yol haritası
 
@@ -261,7 +288,8 @@ Modelin arkasındaki kararlar [`docs/adr`](docs/adr) dizininde kayıtlıdır:
 2. **Tamamlandı:** JWT kimlik doğrulama ve RBAC, audit log, giriş hız sınırlaması, OpenAPI/Swagger UI,
    sayfalı müşteri/sözleşme listeleme, React tabanlı yönetim paneli ve üretim Docker/Compose/CD
    deployment dosyaları
-3. **Sıradaki:** coverage raporlaması, gelişmiş sorgu filtreleri, token iptal/blocklist mekanizması ve
-   `/actuator/health` ötesinde operasyonel metrikler
-4. **İleri aşamalar:** ters finansal hareketler, revizyonlar, provider entegrasyonu, outbox tabanlı
-   event'ler ve bildirimler
+3. **Tamamlandı:** çift kayıtlı ledger, ödeme ters kaydı, türetilmiş gecikme cezası ve sandbox modunda
+   Stripe Checkout + webhook entegrasyonu
+4. **Sıradaki:** coverage raporlaması, gelişmiş sorgu filtreleri, token iptal/blocklist mekanizması,
+   `/actuator/health` ötesinde operasyonel metrikler ve cezayı tahsil edilebilir hale getirme
+5. **İleri aşamalar:** sözleşme revizyonları, outbox tabanlı event'ler ve bildirimler

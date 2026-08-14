@@ -1,10 +1,15 @@
 package com.agreementcore.payment.api;
 
 import com.agreementcore.agreement.domain.AgreementId;
+import com.agreementcore.payment.application.CheckoutApplicationService;
+import com.agreementcore.payment.application.CheckoutGateway;
+import com.agreementcore.payment.application.CreateCheckoutSessionCommand;
 import com.agreementcore.payment.application.PaymentApplicationService;
 import com.agreementcore.payment.application.RecordPaymentCommand;
 import com.agreementcore.payment.domain.Payment;
 import com.agreementcore.payment.domain.PaymentAllocation;
+import com.agreementcore.payment.domain.PaymentId;
+import com.agreementcore.payment.domain.PaymentReversal;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -32,9 +37,11 @@ import java.util.UUID;
 @RequestMapping("/api/agreements/{agreementId}/payments")
 public class PaymentController {
     private final PaymentApplicationService service;
+    private final CheckoutApplicationService checkoutService;
 
-    public PaymentController(PaymentApplicationService service) {
+    public PaymentController(PaymentApplicationService service, CheckoutApplicationService checkoutService) {
         this.service = service;
+        this.checkoutService = checkoutService;
     }
 
     @PostMapping
@@ -56,6 +63,36 @@ public class PaymentController {
                 service.list(new AgreementId(agreementId), page, size);
         return new PaymentPageResponse(result.content().stream().map(PaymentResponse::from).toList(),
                 result.page(), result.size(), result.totalElements());
+    }
+
+    @PostMapping("/{paymentId}/reversals")
+    public ReversalResponse reverse(@PathVariable UUID agreementId, @PathVariable UUID paymentId,
+            @Valid @RequestBody ReverseRequest request) {
+        PaymentReversal reversal = service.reverse(new PaymentId(paymentId), request.reason());
+        return new ReversalResponse(reversal.id().value(), reversal.paymentId().value(), reversal.reason(),
+                reversal.reversedAt());
+    }
+
+    public record ReverseRequest(@NotBlank @Size(max = 500) String reason) {
+    }
+
+    public record ReversalResponse(UUID id, UUID paymentId, String reason, Instant reversedAt) {
+    }
+
+    @PostMapping("/checkout-sessions")
+    public CheckoutSessionResponse createCheckoutSession(@PathVariable UUID agreementId,
+            @Valid @RequestBody CreateCheckoutSessionRequest request) {
+        CheckoutGateway.CheckoutSession session = checkoutService.createSession(
+                new CreateCheckoutSessionCommand(agreementId, request.amount(), request.currency()));
+        return new CheckoutSessionResponse(session.providerSessionId(), session.checkoutUrl());
+    }
+
+    public record CreateCheckoutSessionRequest(
+            @NotNull @DecimalMin("0.01") @Digits(integer = 17, fraction = 2) BigDecimal amount,
+            @NotBlank @Pattern(regexp = "TRY|USD|EUR") String currency) {
+    }
+
+    public record CheckoutSessionResponse(String sessionId, String checkoutUrl) {
     }
 
     public record RecordPaymentRequest(

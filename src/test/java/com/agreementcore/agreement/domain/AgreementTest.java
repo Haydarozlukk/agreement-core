@@ -5,8 +5,10 @@ import com.agreementcore.shared.domain.DomainException;
 import com.agreementcore.shared.domain.Money;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -104,6 +106,74 @@ class AgreementTest {
         assertThat(agreement.cancellationReason().value()).isEqualTo("Customer withdrew before activation");
         assertThat(agreement.delinquencyStatus(LocalDate.of(2026, 3, 1)))
                 .isEqualTo(DelinquencyStatus.NOT_APPLICABLE);
+    }
+
+    @Test
+    void reversingTheOnlyPaymentReopensAClosedAgreement() {
+        Agreement agreement = activeAgreement("100.00", 2, LocalDate.of(2026, 2, 1));
+        Instant paidAt = Instant.parse("2026-02-01T12:00:00Z");
+        AllocationPlan plan = agreement.allocatePayment(Money.of("100.00", "TRY"), paidAt);
+        assertThat(agreement.lifecycleStatus()).isEqualTo(AgreementLifecycleStatus.CLOSED);
+
+        agreement.reversePayment(plan.entries(), Instant.parse("2026-02-02T10:00:00Z"));
+
+        assertThat(agreement.lifecycleStatus()).isEqualTo(AgreementLifecycleStatus.ACTIVE);
+        assertThat(agreement.closedAt()).isNull();
+        assertThat(agreement.remainingBalance()).isEqualTo(Money.of("100.00", "TRY"));
+        assertThat(agreement.installments()).extracting(Installment::status)
+                .containsExactly(InstallmentStatus.PENDING, InstallmentStatus.PENDING);
+    }
+
+    @Test
+    void reversingAPartialPaymentLeavesAgreementActive() {
+        Agreement agreement = activeAgreement("100.00", 2, LocalDate.of(2026, 2, 1));
+        AllocationPlan plan = agreement.allocatePayment(
+                Money.of("60.00", "TRY"), Instant.parse("2026-02-01T12:00:00Z"));
+
+        agreement.reversePayment(plan.entries(), Instant.parse("2026-02-02T10:00:00Z"));
+
+        assertThat(agreement.lifecycleStatus()).isEqualTo(AgreementLifecycleStatus.ACTIVE);
+        assertThat(agreement.remainingBalance()).isEqualTo(Money.of("100.00", "TRY"));
+        assertThat(agreement.installments()).extracting(item -> item.paidAmount().amount().toPlainString())
+                .containsExactly("0.00", "0.00");
+    }
+
+    @Test
+    void rejectsReversalOnAnAgreementThatNeverAcceptedPayment() {
+        Agreement agreement = draft("100.00", 2, LocalDate.of(2026, 2, 1));
+
+        assertThatThrownBy(() -> agreement.reversePayment(List.of(), Instant.parse("2026-02-02T10:00:00Z")))
+                .isInstanceOfSatisfying(DomainException.class, error -> assertThat(error.code())
+                        .isEqualTo("AGREEMENT_PAYMENT_REVERSAL_NOT_ALLOWED"));
+    }
+
+    @Test
+    void accruesNoPenaltyBeforeAnInstallmentIsOverdue() {
+        Agreement agreement = activeAgreement("300.00", 3, LocalDate.of(2026, 2, 1));
+
+        assertThat(agreement.accruedPenalty(LocalDate.of(2026, 2, 1), new BigDecimal("0.001")))
+                .isEqualTo(Money.of("0.00", "TRY"));
+    }
+
+    @Test
+    void accruesDailyRatePenaltyOnOverdueRemainingAmount() {
+        Agreement agreement = activeAgreement("300.00", 3, LocalDate.of(2026, 2, 1));
+
+        Money penalty = agreement.accruedPenalty(LocalDate.of(2026, 2, 11), new BigDecimal("0.001"));
+
+        assertThat(penalty).isEqualTo(Money.of("1.00", "TRY"));
+    }
+
+    @Test
+    void sumsPenaltyAcrossMultipleOverdueInstallmentsButExcludesNotYetDueOnes() {
+        Agreement agreement = activeAgreement("300.00", 3, LocalDate.of(2026, 2, 1));
+
+        // Installment 1 (due 2026-02-01): 38 days late * 0.001 * 100.00 = 3.80
+        // Installment 2 (due 2026-03-01): 10 days late * 0.001 * 100.00 = 1.00
+        // Installment 3 (due 2026-04-01): not yet due as of 2026-03-11, excluded.
+        Money penalty = agreement.accruedPenalty(LocalDate.of(2026, 3, 11), new BigDecimal("0.001"));
+
+        assertThat(penalty).isEqualTo(Money.of("4.80", "TRY"));
     }
 
     private static Agreement activeAgreement(String amount, int count, LocalDate firstDueDate) {

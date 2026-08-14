@@ -167,6 +167,22 @@ Login attempts are rate-limited per username+IP, and every mutating request is r
 `audit_log` table. See [ADR 0007](docs/adr/0007-authentication-and-authorization.md) for the full
 rationale.
 
+## Financial depth
+
+Activating an agreement, recording a payment, and reversing a payment each post a balanced
+double-entry batch (`RECEIVABLE`/`CASH`/`REVENUE`) to an append-only ledger — see
+`GET /api/agreements/{id}/ledger`. A reversal (`POST .../payments/{paymentId}/reversals`) undoes
+exactly what its payment allocated and reopens a `CLOSED` agreement if it's no longer fully paid; the
+original payment itself stays immutable. `accruedPenalty` on an agreement is a derived, informational
+fixed-daily-rate late fee (not yet collectible — see
+[ADR 0008](docs/adr/0008-late-payment-penalty.md)).
+
+A sandboxed Stripe Checkout integration lets a payment be collected through a real (test-mode) payment
+page instead of trusting the client: the checkout-session endpoint validates the amount, Stripe hosts
+the payment page, and `POST /api/webhooks/stripe` (signature-verified, not JWT-authenticated) records
+the payment once Stripe confirms it. See [`docs/stripe-sandbox.md`](docs/stripe-sandbox.md) — it needs
+your own Stripe test key to actually run.
+
 ## Running locally
 
 Prerequisites: JDK 21+, Node 20+, and Docker for the local PostgreSQL container. The Maven Wrapper is
@@ -226,6 +242,10 @@ a real domain. `.github/workflows/cd.yml` builds and publishes both images to GH
 | `GET` | `/api/customers/{id}/agreements` | List a customer's agreements |
 | `POST` | `/api/agreements/{id}/payments` | Record and allocate a payment |
 | `GET` | `/api/agreements/{id}/payments` | Page through immutable payment history |
+| `POST` | `/api/agreements/{id}/payments/{paymentId}/reversals` | Reverse a payment (e.g. a bounced check) |
+| `GET` | `/api/agreements/{id}/ledger` | Page through the double-entry ledger |
+| `POST` | `/api/agreements/{id}/payments/checkout-sessions` | Create a Stripe Checkout session (sandbox) |
+| `POST` | `/api/webhooks/stripe` | Stripe calls this to confirm a completed checkout |
 
 An executable request sequence is available in [`docs/api-examples.http`](docs/api-examples.http).
 Business-rule failures use `application/problem+json` with a stable `errorCode`. Optimistic locking and
@@ -242,7 +262,13 @@ Swagger UI is available at `/swagger-ui.html` (authenticated).
 - A `MockMvc`-based security test drives the real filter chain: unauthenticated rejection, invalid
   credentials, a full login-to-authenticated-request round trip, role enforcement (`ADMIN` vs
   `OPERATOR`), and login rate-limiting.
-- Unit tests cover JWT issuance/parsing/tampering and the login rate limiter's lockout window.
+- Unit tests cover JWT issuance/parsing/tampering, the login rate limiter's lockout window, payment
+  reversal (including reopening a closed agreement), and the late-payment penalty calculation.
+- A workflow integration test posts a full activate → pay → reverse cycle and asserts the resulting
+  ledger is balanced (debits equal credits).
+- A Stripe webhook test verifies signature acceptance/rejection using `stripe-java`'s own test-signing
+  helper — no live Stripe account needed for this part (see [`docs/stripe-sandbox.md`](docs/stripe-sandbox.md)
+  for what does need one).
 - A PostgreSQL Testcontainers test validates the migration against the real database engine. It is skipped
   automatically on machines without Docker and runs in GitHub Actions.
 - The H2 database exists only in the test profile for fast local feedback; production configuration always
@@ -259,6 +285,7 @@ The decisions behind the model are recorded in [`docs/adr`](docs/adr):
 - Deliberate MVP exclusions
 - Monthly due-date policy
 - Stateless JWT authentication with two staff roles
+- Derived, informational late-payment penalty
 
 ## Roadmap
 
@@ -267,7 +294,8 @@ The decisions behind the model are recorded in [`docs/adr`](docs/adr):
 2. **Completed:** JWT authentication and RBAC, audit logging, login rate limiting, OpenAPI/Swagger UI,
    paginated customer/agreement listing, a React admin frontend, and production Docker/Compose/CD
    deployment artifacts
-3. **Next:** coverage reporting, richer query filters, a token revocation/blocklist, and operational
-   metrics beyond `/actuator/health`
-4. **Later capabilities:** reversals, amendments, provider integration, outbox-backed events, and
-   notifications
+3. **Completed:** double-entry ledger, payment reversal, a derived late-payment penalty, and a
+   sandboxed Stripe Checkout + webhook integration
+4. **Next:** coverage reporting, richer query filters, a token revocation/blocklist, operational
+   metrics beyond `/actuator/health`, and making the penalty collectible
+5. **Later capabilities:** agreement amendments, outbox-backed events, and notifications

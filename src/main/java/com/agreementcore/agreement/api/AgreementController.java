@@ -5,6 +5,8 @@ import com.agreementcore.agreement.application.CreateDraftAgreementCommand;
 import com.agreementcore.agreement.domain.Agreement;
 import com.agreementcore.agreement.domain.AgreementId;
 import com.agreementcore.customer.domain.CustomerId;
+import com.agreementcore.ledger.application.LedgerApplicationService;
+import com.agreementcore.ledger.domain.LedgerEntry;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -14,6 +16,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,11 +37,16 @@ import java.util.UUID;
 @RequestMapping("/api")
 public class AgreementController {
     private final AgreementApplicationService service;
+    private final LedgerApplicationService ledgerService;
     private final Clock clock;
+    private final BigDecimal penaltyDailyRate;
 
-    public AgreementController(AgreementApplicationService service, Clock clock) {
+    public AgreementController(AgreementApplicationService service, LedgerApplicationService ledgerService,
+            Clock clock, @Value("${agreement-core.penalty.daily-rate:0.001}") BigDecimal penaltyDailyRate) {
         this.service = service;
+        this.ledgerService = ledgerService;
         this.clock = clock;
+        this.penaltyDailyRate = penaltyDailyRate;
     }
 
     @PostMapping("/agreements")
@@ -94,8 +102,28 @@ public class AgreementController {
     public record AgreementPageResponse(List<AgreementResponse> content, int page, int size, long totalElements) {
     }
 
+    @GetMapping("/agreements/{id}/ledger")
+    public LedgerPageResponse ledger(@PathVariable UUID id, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        LedgerApplicationService.LedgerPage result = ledgerService.list(new AgreementId(id), page, size);
+        return new LedgerPageResponse(result.content().stream().map(LedgerEntryResponse::from).toList(),
+                result.page(), result.size(), result.totalElements());
+    }
+
+    public record LedgerPageResponse(List<LedgerEntryResponse> content, int page, int size, long totalElements) {
+    }
+
+    public record LedgerEntryResponse(UUID id, String account, String direction, BigDecimal amount,
+            String currency, String referenceType, UUID referenceId, java.time.Instant postedAt) {
+        static LedgerEntryResponse from(LedgerEntry entry) {
+            return new LedgerEntryResponse(entry.id().value(), entry.account().name(), entry.direction().name(),
+                    entry.amount().amount(), entry.amount().currency().getCurrencyCode(),
+                    entry.referenceType().name(), entry.referenceId(), entry.postedAt());
+        }
+    }
+
     private AgreementResponse response(Agreement agreement) {
-        return AgreementResponse.from(agreement, LocalDate.now(clock));
+        return AgreementResponse.from(agreement, LocalDate.now(clock), penaltyDailyRate);
     }
 
     public record CreateDraftAgreementRequest(

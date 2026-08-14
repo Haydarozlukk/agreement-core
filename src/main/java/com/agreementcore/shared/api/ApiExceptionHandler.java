@@ -62,10 +62,13 @@ public class ApiExceptionHandler {
 
     private HttpStatus applicationStatus(String code) {
         if (code.endsWith("_NOT_FOUND")) return HttpStatus.NOT_FOUND;
-        if (code.contains("ALREADY_EXISTS") || code.contains("DUPLICATE")) return HttpStatus.CONFLICT;
+        if (code.contains("ALREADY_EXISTS") || code.contains("DUPLICATE") || code.contains("ALREADY_REVERSED")) {
+            return HttpStatus.CONFLICT;
+        }
         if (code.equals("INVALID_PAGE_REQUEST")) return HttpStatus.BAD_REQUEST;
         if (code.equals("INVALID_CREDENTIALS")) return HttpStatus.UNAUTHORIZED;
         if (code.equals("TOO_MANY_LOGIN_ATTEMPTS")) return HttpStatus.TOO_MANY_REQUESTS;
+        if (code.equals("STRIPE_NOT_CONFIGURED")) return HttpStatus.SERVICE_UNAVAILABLE;
         return HttpStatus.UNPROCESSABLE_ENTITY;
     }
 

@@ -4,9 +4,13 @@ import com.agreementcore.agreement.application.AgreementRepository;
 import com.agreementcore.agreement.domain.Agreement;
 import com.agreementcore.agreement.domain.AgreementId;
 import com.agreementcore.agreement.domain.AllocationPlan;
+import com.agreementcore.ledger.application.LedgerRepository;
+import com.agreementcore.ledger.domain.LedgerBatch;
 import com.agreementcore.payment.domain.ExternalPaymentReference;
 import com.agreementcore.payment.domain.Payment;
 import com.agreementcore.payment.domain.PaymentId;
+import com.agreementcore.payment.domain.PaymentReversal;
+import com.agreementcore.payment.domain.PaymentReversalId;
 import com.agreementcore.shared.application.ApplicationException;
 import com.agreementcore.shared.domain.Money;
 import org.springframework.stereotype.Service;
@@ -22,12 +26,17 @@ import java.util.Objects;
 public class PaymentApplicationService {
     private final AgreementRepository agreementRepository;
     private final PaymentRepository paymentRepository;
+    private final PaymentReversalRepository paymentReversalRepository;
+    private final LedgerRepository ledgerRepository;
     private final Clock clock;
 
     public PaymentApplicationService(AgreementRepository agreementRepository,
-            PaymentRepository paymentRepository, Clock clock) {
+            PaymentRepository paymentRepository, PaymentReversalRepository paymentReversalRepository,
+            LedgerRepository ledgerRepository, Clock clock) {
         this.agreementRepository = agreementRepository;
         this.paymentRepository = paymentRepository;
+        this.paymentReversalRepository = paymentReversalRepository;
+        this.ledgerRepository = ledgerRepository;
         this.clock = clock;
     }
 
@@ -56,7 +65,35 @@ public class PaymentApplicationService {
         Payment payment = Payment.record(PaymentId.random(), agreementId, reference, amount,
                 command.paymentDate(), today, recordedAt, plan);
         agreementRepository.save(agreement);
-        return paymentRepository.save(payment);
+        Payment saved = paymentRepository.save(payment);
+        ledgerRepository.save(LedgerBatch.forPayment(agreementId, saved.id().value(), amount, recordedAt));
+        return saved;
+    }
+
+    @Transactional
+    public PaymentReversal reverse(PaymentId paymentId, String reason) {
+        Payment payment = paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new ApplicationException("PAYMENT_NOT_FOUND",
+                        "Payment not found: " + paymentId.value()));
+        if (paymentReversalRepository.existsByPaymentId(paymentId)) {
+            throw new ApplicationException("PAYMENT_ALREADY_REVERSED",
+                    "Payment has already been reversed: " + paymentId.value());
+        }
+        Agreement agreement = agreementRepository.findById(payment.agreementId())
+                .orElseThrow(() -> new ApplicationException("AGREEMENT_NOT_FOUND",
+                        "Agreement not found: " + payment.agreementId().value()));
+        Instant reversedAt = clock.instant();
+        List<AllocationPlan.Entry> entries = payment.allocations().stream()
+                .map(allocation -> new AllocationPlan.Entry(allocation.installmentId(), allocation.amount()))
+                .toList();
+        agreement.reversePayment(entries, reversedAt);
+        agreementRepository.save(agreement);
+
+        PaymentReversal reversal = new PaymentReversal(PaymentReversalId.random(), paymentId, reason, reversedAt);
+        PaymentReversal saved = paymentReversalRepository.save(reversal);
+        ledgerRepository.save(LedgerBatch.forPaymentReversal(payment.agreementId(), saved.id().value(),
+                payment.amount(), reversedAt));
+        return saved;
     }
 
     @Transactional(readOnly = true)

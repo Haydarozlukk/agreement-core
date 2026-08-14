@@ -157,6 +157,27 @@ public final class Agreement {
         return new AllocationPlan(paymentAmount, entries);
     }
 
+    public void reversePayment(List<AllocationPlan.Entry> entries, Instant reversedAt) {
+        Objects.requireNonNull(entries, "entries must not be null");
+        Objects.requireNonNull(reversedAt, "reversedAt must not be null");
+        if (lifecycleStatus != AgreementLifecycleStatus.ACTIVE && lifecycleStatus != AgreementLifecycleStatus.CLOSED) {
+            throw new DomainException("AGREEMENT_PAYMENT_REVERSAL_NOT_ALLOWED",
+                    "Only a payment on an active or closed agreement can be reversed");
+        }
+        for (AllocationPlan.Entry entry : entries) {
+            Installment installment = installments.stream()
+                    .filter(item -> item.id().equals(entry.installmentId()))
+                    .findFirst()
+                    .orElseThrow(() -> new DomainException("INSTALLMENT_NOT_FOUND",
+                            "Installment not found for reversal: " + entry.installmentId().value()));
+            installment.deallocate(entry.amount());
+        }
+        if (lifecycleStatus == AgreementLifecycleStatus.CLOSED && remainingBalance().isPositive()) {
+            lifecycleStatus = AgreementLifecycleStatus.ACTIVE;
+            closedAt = null;
+        }
+    }
+
     public Money remainingBalance() {
         Money remaining = Money.zero(totalAmount.currency());
         for (Installment installment : installments) remaining = remaining.add(installment.remainingAmount());
@@ -168,6 +189,25 @@ public final class Agreement {
         if (lifecycleStatus != AgreementLifecycleStatus.ACTIVE) return DelinquencyStatus.NOT_APPLICABLE;
         return installments.stream().anyMatch(installment -> installment.isOverdue(asOfDate))
                 ? DelinquencyStatus.OVERDUE : DelinquencyStatus.CURRENT;
+    }
+
+    /**
+     * Derived, informational only — not persisted and not part of {@link #remainingBalance()}. See
+     * ADR 0008 for why this isn't (yet) a collectible amount.
+     */
+    public Money accruedPenalty(LocalDate asOfDate, BigDecimal dailyRate) {
+        Objects.requireNonNull(asOfDate, "asOfDate must not be null");
+        Objects.requireNonNull(dailyRate, "dailyRate must not be null");
+        Money penalty = Money.zero(totalAmount.currency());
+        for (Installment installment : installments) {
+            if (!installment.isOverdue(asOfDate)) continue;
+            long daysLate = java.time.temporal.ChronoUnit.DAYS.between(installment.dueDate(), asOfDate);
+            BigDecimal factor = dailyRate.multiply(BigDecimal.valueOf(daysLate));
+            Money installmentPenalty = new Money(installment.remainingAmount().amount().multiply(factor),
+                    totalAmount.currency());
+            penalty = penalty.add(installmentPenalty);
+        }
+        return penalty;
     }
 
     private void validateInstallmentPlan() {
