@@ -14,10 +14,12 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -40,6 +42,17 @@ public class CustomerController {
     @GetMapping("/{id}")
     public CustomerResponse get(@PathVariable UUID id) {
         return CustomerResponse.from(service.get(new CustomerId(id)));
+    }
+
+    @GetMapping
+    public CustomerPageResponse list(@RequestParam(required = false) String query,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        CustomerApplicationService.CustomerPage result = service.list(query, page, size);
+        return new CustomerPageResponse(result.content().stream().map(CustomerResponse::from).toList(),
+                result.page(), result.size(), result.totalElements());
+    }
+
+    public record CustomerPageResponse(List<CustomerResponse> content, int page, int size, long totalElements) {
     }
 
     public record CreateCustomerRequest(

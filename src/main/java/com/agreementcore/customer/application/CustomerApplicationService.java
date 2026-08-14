@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.List;
 import java.util.Objects;
 
 @Service
@@ -36,5 +37,22 @@ public class CustomerApplicationService {
         return customerRepository.findById(id)
                 .orElseThrow(() -> new ApplicationException("CUSTOMER_NOT_FOUND",
                         "Customer not found: " + id.value()));
+    }
+
+    @Transactional(readOnly = true)
+    public CustomerPage list(String query, int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ApplicationException("INVALID_PAGE_REQUEST",
+                    "Page must be non-negative and size must be between 1 and 100");
+        }
+        String normalizedQuery = (query == null || query.isBlank()) ? null : query.strip();
+        List<Customer> customers = customerRepository.search(normalizedQuery, page, size);
+        return new CustomerPage(customers, page, size, customerRepository.countSearch(normalizedQuery));
+    }
+
+    public record CustomerPage(List<Customer> content, int page, int size, long totalElements) {
+        public CustomerPage {
+            content = List.copyOf(content);
+        }
     }
 }

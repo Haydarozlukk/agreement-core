@@ -1,4 +1,6 @@
 spring:
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   datasource:
     url: jdbc:h2:mem:agreement_core;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     username: sa
@@ -10,3 +12,13 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+
+agreement-core:
+  jwt:
+    secret: test-only-secret-key-not-for-production-use-1234567890
+    expiration-minutes: 60
+  cors:
+    allowed-origins: http://localhost:5173
+  admin-bootstrap:
+    username: test-admin
+    password: test-admin-password-123

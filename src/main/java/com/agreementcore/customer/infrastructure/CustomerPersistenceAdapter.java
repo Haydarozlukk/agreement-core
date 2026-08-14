@@ -3,8 +3,11 @@ package com.agreementcore.customer.infrastructure;
 import com.agreementcore.customer.application.CustomerRepository;
 import com.agreementcore.customer.domain.Customer;
 import com.agreementcore.customer.domain.CustomerId;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -36,6 +39,17 @@ public class CustomerPersistenceAdapter implements CustomerRepository {
     @Override
     public boolean existsByCustomerNumber(String customerNumber) {
         return repository.existsByCustomerNumber(customerNumber);
+    }
+
+    @Override
+    public List<Customer> search(String query, int page, int size) {
+        PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return repository.search(query, pageable).getContent().stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    public long countSearch(String query) {
+        return repository.countSearch(query);
     }
 
     private Customer toDomain(CustomerJpaEntity entity) {

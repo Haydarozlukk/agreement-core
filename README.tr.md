@@ -29,11 +29,15 @@ framework bağımsız bir domain modelinde tutar.
 - Kalan borcu ve güncel gecikme durumunu hesaplama
 - Taksitleri ve değiştirilemez ödeme dağıtımlarını görüntüleme
 
+Her endpoint bir personel JWT'si gerektirir (bkz. [Kimlik doğrulama](#kimlik-doğrulama)); müşteriye
+yönelik bir giriş yoktur. [`frontend/`](frontend) dizinindeki React tabanlı yönetim paneli aynı API'yi
+kullanır.
+
 ## Bilinçli olarak kapsam dışında bırakılanlar
 
-MVP; authentication, Kafka, Redis, mikroservisler, ödeme gateway'leri, webhook'lar, faiz, gecikme
-cezası, döviz dönüşümü, erken kapama indirimi, iade, chargeback, muhasebe defteri, belge depolama,
-bildirimler veya aktif sözleşme revizyonlarını içermez.
+MVP; Kafka, Redis, mikroservisler, ödeme gateway'leri, webhook'lar, faiz, gecikme cezası, döviz
+dönüşümü, erken kapama indirimi, iade, chargeback, muhasebe defteri, belge depolama, bildirimler veya
+aktif sözleşme revizyonlarını içermez.
 
 Bu özellikler, ilk sürümün sözleşme ve ödeme domain'inin doğruluğunu kanıtlamaya odaklanabilmesi için
 ertelenmiştir. Bunların kapsam dışında olması üretimde önemsiz oldukları anlamına gelmez; bilinçli bir
@@ -138,41 +142,81 @@ tarafından sahip olunan port'ları uygular. Domain modelinde Spring veya persis
 ## Teknolojiler
 
 - Java 21
-- Spring Boot 4.1
+- Spring Boot 4.1, Spring Security (stateless JWT)
 - Maven
 - Spring Web, Bean Validation ve RFC 9457 Problem Details
 - Spring Data JPA, PostgreSQL ve Flyway
-- JUnit 5, AssertJ, H2 ve PostgreSQL Testcontainers
-- Docker Compose ve GitHub Actions
+- springdoc-openapi (Swagger UI, kimlik doğrulamalı)
+- JUnit 5, AssertJ, MockMvc, H2 ve PostgreSQL Testcontainers
+- React + Vite + TypeScript yönetim paneli ([`frontend/`](frontend))
+- Docker Compose, Docker (üretim image'ları + Caddy reverse proxy) ve GitHub Actions (CI + CD)
+
+## Kimlik doğrulama
+
+`/api/auth/login` ve `/actuator/health` dışındaki her `/api/**` endpoint'i, `POST /api/auth/login`
+ile alınan bir bearer JWT gerektirir. İki personel rolü vardır: `ADMIN` (`/api/users` üzerinden
+personel hesaplarını da yönetir) ve `OPERATOR` (günlük müşteri/sözleşme/ödeme işlemleri). Hiç hesap
+yokken uygulama ilk `ADMIN` hesabını `ADMIN_BOOTSTRAP_USERNAME`/`ADMIN_BOOTSTRAP_PASSWORD` ortam
+değişkenlerinden oluşturur. Giriş denemeleri kullanıcı adı+IP bazında hız sınırlamasına tabidir ve her
+değiştirici istek bir `audit_log` tablosuna kaydedilir. Gerekçe için bkz.
+[ADR 0007](docs/adr/0007-authentication-and-authorization.md).
 
 ## Yerelde çalıştırma
 
-Gereksinimler: JDK 21+ ve yerel PostgreSQL container'ı için Docker. Maven Wrapper projeye dahildir.
+Gereksinimler: JDK 21+, Node 20+ ve yerel PostgreSQL container'ı için Docker. Maven Wrapper projeye
+dahildir.
 
 ```bash
 docker compose up -d
-./mvnw test
-./mvnw spring-boot:run
+JWT_SECRET=$(openssl rand -base64 48) \
+ADMIN_BOOTSTRAP_USERNAME=admin \
+ADMIN_BOOTSTRAP_PASSWORD=change-this-dev-password \
+  ./mvnw spring-boot:run
 ```
 
-Windows PowerShell'de `./mvnw.cmd` kullanın.
+İkinci bir terminalde:
 
-Uygulama varsayılan olarak `jdbc:postgresql://localhost:5432/agreement_core` adresini ve kullanıcı adı
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Frontend geliştirme sunucusu `/api/**` isteklerini `http://localhost:8080` adresine proxy'ler; Vite'ın
+bastığı adresi (genellikle `http://localhost:5173`) açıp yukarıdaki bootstrap admin bilgileriyle giriş
+yapabilirsiniz.
+
+Windows PowerShell'de `./mvnw.cmd` kullanın; ortam değişkenlerini `NAME=value` ön ekiyle değil
+`$env:NAME = "value"` ile tanımlayın.
+
+Backend varsayılan olarak `jdbc:postgresql://localhost:5432/agreement_core` adresini ve kullanıcı adı
 ile parola için `agreement_core` değerini kullanır. Farklı bir ortam için `DB_URL`, `DB_USERNAME` ve
 `DB_PASSWORD` değişkenlerini tanımlayın. Hibernate şemayı doğrular; şemayı oluşturma veya değiştirme
-yetkisi yalnızca Flyway'e aittir.
+yetkisi yalnızca Flyway'e aittir. Testler için ekstra ortam değişkeni gerekmez — test profili
+kendi değerlerini sağlar; `./mvnw test` yeterlidir.
+
+## Canlıya alma
+
+[`docs/deployment.md`](docs/deployment.md), backend, frontend ve Postgres'i `docker-compose.prod.yml`
+ile bir sunucuda birlikte çalıştırmak için bir runbook'tur; gerçek bir alan adı için otomatik HTTPS'i
+Caddy sağlar. `.github/workflows/cd.yml`, `main`'e her push'ta her iki image'ı da GHCR'ye yayınlar.
 
 ## API akışı
 
 | Metot | Endpoint | Amaç |
 |---|---|---|
+| `POST` | `/api/auth/login` | Kimlik doğrular ve JWT döndürür |
+| `POST` | `/api/users` | Personel hesabı oluşturur (yalnızca ADMIN) |
+| `GET` | `/api/users` | Personel hesaplarını listeler (yalnızca ADMIN) |
 | `POST` | `/api/customers` | Müşteri oluşturur |
 | `GET` | `/api/customers/{id}` | Müşteriyi getirir |
+| `GET` | `/api/customers` | Müşterilerde arama/listeleme yapar (sayfalı) |
 | `POST` | `/api/agreements` | Taslak sözleşme oluşturur |
 | `POST` | `/api/agreements/{id}/installment-schedule` | Aylık taksit planını bir kez üretir |
 | `POST` | `/api/agreements/{id}/activate` | Geçerli taslağı aktifleştirir |
 | `POST` | `/api/agreements/{id}/cancel` | Taslağı gerekçesiyle iptal eder |
 | `GET` | `/api/agreements/{id}` | Bakiye, yaşam döngüsü, gecikme ve taksitleri getirir |
+| `GET` | `/api/agreements` | Sözleşmeleri listeler (sayfalı) |
 | `GET` | `/api/customers/{id}/agreements` | Müşterinin sözleşmelerini listeler |
 | `POST` | `/api/agreements/{id}/payments` | Ödemeyi kaydeder ve dağıtır |
 | `GET` | `/api/agreements/{id}/payments` | Değiştirilemez ödeme geçmişini sayfalar |
@@ -180,14 +224,20 @@ yetkisi yalnızca Flyway'e aittir.
 Çalıştırılabilir istek akışı [`docs/api-examples.http`](docs/api-examples.http) dosyasındadır. İş kuralı
 hataları sabit bir `errorCode` içeren `application/problem+json` gövdesi kullanır. Optimistic locking ve
 unique kayıt çakışmaları HTTP 409; biçimsel olarak geçerli olup domain kuralını ihlal eden komutlar HTTP
-422 döndürür.
+422; eksik/geçersiz token 401, rol ihlalleri ise aynı problem+json biçiminde 403 döndürür. Swagger UI
+`/swagger-ui.html` adresinde (kimlik doğrulamalı) sunulur.
 
 ## Test stratejisi
 
 - Saf domain testleri; yuvarlama, ay sonu tarihleri, yaşam döngüsü kuralları, kısmi/tam dağıtım, fazla
   ödeme, türetilmiş gecikme, para birimi güvenliği ve gelecek tarihli ödeme senaryolarını kapsar.
 - Transactional application testi, müşteri oluşturmadan kalıcı kısmi ödemeye kadar aynı Flyway migration
-  ve repository adapter'larıyla bütün akışı yürütür.
+  ve repository adapter'larıyla (yeni listeleme endpoint'leri dahil) bütün akışı yürütür.
+- `MockMvc` tabanlı bir güvenlik testi gerçek filter chain'i sürer: kimliksiz istek reddi, geçersiz
+  kimlik bilgileri, uçtan uca giriş-sonra-kimlikli-istek akışı, rol zorlaması (`ADMIN` / `OPERATOR`)
+  ve giriş hız sınırlaması.
+- Birim testleri JWT üretme/ayrıştırma/kurcalama ve giriş hız sınırlayıcısının kilitleme penceresini
+  kapsar.
 - PostgreSQL Testcontainers testi migration'ı gerçek veritabanı motorunda doğrular. Docker olmayan
   makinelerde otomatik atlanır ve GitHub Actions üzerinde çalışır.
 - H2 yalnızca hızlı yerel geri bildirim için test profilinde bulunur; üretim yapılandırması PostgreSQL'i hedefler.
@@ -202,11 +252,16 @@ Modelin arkasındaki kararlar [`docs/adr`](docs/adr) dizininde kayıtlıdır:
 - Idempotency ve eşzamanlılık stratejisi
 - Bilinçli MVP kapsam kararları
 - Aylık vade tarihi politikası
+- İki personel rollü stateless JWT kimlik doğrulaması
 
 ## Yol haritası
 
 1. **Tamamlanan MVP:** domain çekirdeği, application use-case'leri, PostgreSQL/Flyway persistence,
    REST API, Problem Details, Docker Compose, CI, çalıştırılabilir API örnekleri ve katmanlı testler
-2. **Sıradaki:** OpenAPI arayüzü, coverage raporlaması, gelişmiş sorgu sayfalama ve operasyonel health metrikleri
-3. **İleri aşamalar:** güvenlik ve audit actor'ları, ters finansal hareketler, revizyonlar, provider
-   entegrasyonu, outbox tabanlı event'ler ve bildirimler
+2. **Tamamlandı:** JWT kimlik doğrulama ve RBAC, audit log, giriş hız sınırlaması, OpenAPI/Swagger UI,
+   sayfalı müşteri/sözleşme listeleme, React tabanlı yönetim paneli ve üretim Docker/Compose/CD
+   deployment dosyaları
+3. **Sıradaki:** coverage raporlaması, gelişmiş sorgu filtreleri, token iptal/blocklist mekanizması ve
+   `/actuator/health` ötesinde operasyonel metrikler
+4. **İleri aşamalar:** ters finansal hareketler, revizyonlar, provider entegrasyonu, outbox tabanlı
+   event'ler ve bildirimler

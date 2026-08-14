@@ -9,6 +9,8 @@ import com.agreementcore.agreement.domain.Installment;
 import com.agreementcore.agreement.domain.InstallmentId;
 import com.agreementcore.customer.domain.CustomerId;
 import com.agreementcore.shared.domain.Money;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 
 import java.util.ArrayList;
@@ -50,6 +52,19 @@ public class AgreementPersistenceAdapter implements AgreementRepository {
         return repository.findByCustomerIdOrderByCreatedAtDesc(customerId.value()).stream()
                 .map(this::toDomain)
                 .toList();
+    }
+
+    @Override
+    public List<Agreement> findAll(int page, int size) {
+        PageRequest pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return repository.findAllByOrderByCreatedAtDesc(pageable).getContent().stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
+    @Override
+    public long countAll() {
+        return repository.count();
     }
 
     private void copyToEntity(Agreement source, AgreementJpaEntity target) {

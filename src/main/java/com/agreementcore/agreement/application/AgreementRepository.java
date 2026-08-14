@@ -13,4 +13,6 @@ public interface AgreementRepository {
     Optional<Agreement> findById(AgreementId id);
     boolean existsByAgreementNumber(AgreementNumber agreementNumber);
     List<Agreement> findByCustomerId(CustomerId customerId);
+    List<Agreement> findAll(int page, int size);
+    long countAll();
 }

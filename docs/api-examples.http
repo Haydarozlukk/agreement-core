@@ -1,9 +1,21 @@
 @baseUrl = http://localhost:8080/api
 @customerId = replace-after-create
 @agreementId = replace-after-create
+@token = replace-after-login
+
+### 0. Log in (use the ADMIN_BOOTSTRAP_USERNAME/PASSWORD configured for this environment)
+# The response's "token" field is the value to put in the @token variable above.
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "replace-with-the-bootstrap-password"
+}
 
 ### 1. Create a customer
 POST {{baseUrl}}/customers
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -14,6 +26,7 @@ Content-Type: application/json
 
 ### 2. Create a draft agreement
 POST {{baseUrl}}/agreements
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -28,12 +41,15 @@ Content-Type: application/json
 
 ### 3. Generate the monthly schedule
 POST {{baseUrl}}/agreements/{{agreementId}}/installment-schedule
+Authorization: Bearer {{token}}
 
 ### 4. Activate
 POST {{baseUrl}}/agreements/{{agreementId}}/activate
+Authorization: Bearer {{token}}
 
 ### 5. Record a partial payment
 POST {{baseUrl}}/agreements/{{agreementId}}/payments
+Authorization: Bearer {{token}}
 Content-Type: application/json
 
 {
@@ -45,6 +61,27 @@ Content-Type: application/json
 
 ### 6. Inspect current balance and delinquency
 GET {{baseUrl}}/agreements/{{agreementId}}
+Authorization: Bearer {{token}}
 
 ### 7. Inspect immutable payment allocation history
 GET {{baseUrl}}/agreements/{{agreementId}}/payments?page=0&size=20
+Authorization: Bearer {{token}}
+
+### 8. List/search customers (paginated)
+GET {{baseUrl}}/customers?query=Portfolio&page=0&size=20
+Authorization: Bearer {{token}}
+
+### 9. List agreements (paginated, optionally filtered by customer)
+GET {{baseUrl}}/agreements?page=0&size=20
+Authorization: Bearer {{token}}
+
+### 10. Create a staff account (ADMIN only)
+POST {{baseUrl}}/users
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "username": "operator1",
+  "password": "a-strong-password-123",
+  "role": "OPERATOR"
+}

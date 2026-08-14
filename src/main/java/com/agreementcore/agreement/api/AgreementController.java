@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
@@ -80,6 +81,17 @@ public class AgreementController {
     @GetMapping("/customers/{customerId}/agreements")
     public List<AgreementResponse> listByCustomer(@PathVariable UUID customerId) {
         return service.listByCustomer(new CustomerId(customerId)).stream().map(this::response).toList();
+    }
+
+    @GetMapping("/agreements")
+    public AgreementPageResponse list(@RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        AgreementApplicationService.AgreementPage result = service.list(page, size);
+        return new AgreementPageResponse(result.content().stream().map(this::response).toList(),
+                result.page(), result.size(), result.totalElements());
+    }
+
+    public record AgreementPageResponse(List<AgreementResponse> content, int page, int size, long totalElements) {
     }
 
     private AgreementResponse response(Agreement agreement) {

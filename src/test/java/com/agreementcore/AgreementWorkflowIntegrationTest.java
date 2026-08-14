@@ -51,5 +51,9 @@ class AgreementWorkflowIntegrationTest {
         assertThat(reloaded.installments()).extracting(item -> item.paidAmount().amount().toPlainString())
                 .containsExactly("50.00", "25.00");
         assertThat(payments.list(draft.id(), 0, 20).totalElements()).isEqualTo(1);
+
+        assertThat(customers.list(suffix, 0, 20).totalElements()).isEqualTo(1);
+        assertThat(customers.list(suffix, 0, 20).content()).extracting(Customer::id).containsExactly(customer.id());
+        assertThat(agreements.list(0, 20).content()).extracting(Agreement::id).contains(draft.id());
     }
 }

@@ -82,6 +82,22 @@ public class AgreementApplicationService {
         return agreementRepository.findByCustomerId(customerId);
     }
 
+    @Transactional(readOnly = true)
+    public AgreementPage list(int page, int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new ApplicationException("INVALID_PAGE_REQUEST",
+                    "Page must be non-negative and size must be between 1 and 100");
+        }
+        List<Agreement> agreements = agreementRepository.findAll(page, size);
+        return new AgreementPage(agreements, page, size, agreementRepository.countAll());
+    }
+
+    public record AgreementPage(List<Agreement> content, int page, int size, long totalElements) {
+        public AgreementPage {
+            content = List.copyOf(content);
+        }
+    }
+
     private Agreement getRequired(AgreementId id) {
         return agreementRepository.findById(id)
                 .orElseThrow(() -> new ApplicationException("AGREEMENT_NOT_FOUND",
