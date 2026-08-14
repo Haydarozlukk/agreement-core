@@ -21,6 +21,7 @@ cd agreement-core
 cp .env.example .env
 # Edit .env: set DB_PASSWORD, JWT_SECRET, ADMIN_BOOTSTRAP_USERNAME/PASSWORD, SITE_ADDRESS, ACME_EMAIL.
 # JWT_SECRET: openssl rand -base64 48
+# Stripe checkout is optional — leave STRIPE_SECRET_KEY blank to skip it for now; see docs/stripe-sandbox.md.
 
 docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 ```

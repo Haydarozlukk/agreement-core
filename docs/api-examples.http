@@ -1,6 +1,7 @@
 @baseUrl = http://localhost:8080/api
 @customerId = replace-after-create
 @agreementId = replace-after-create
+@paymentId = replace-after-payment
 @token = replace-after-login
 
 ### 0. Log in (use the ADMIN_BOOTSTRAP_USERNAME/PASSWORD configured for this environment)
@@ -84,4 +85,27 @@ Content-Type: application/json
   "username": "operator1",
   "password": "a-strong-password-123",
   "role": "OPERATOR"
+}
+
+### 11. Inspect the double-entry ledger
+GET {{baseUrl}}/agreements/{{agreementId}}/ledger?page=0&size=20
+Authorization: Bearer {{token}}
+
+### 12. Reverse a payment (e.g. a bounced check) — replace {{paymentId}} with an id from step 7
+POST {{baseUrl}}/agreements/{{agreementId}}/payments/{{paymentId}}/reversals
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "reason": "Bounced check"
+}
+
+### 13. Create a Stripe Checkout session (needs STRIPE_SECRET_KEY configured — see docs/stripe-sandbox.md)
+POST {{baseUrl}}/agreements/{{agreementId}}/payments/checkout-sessions
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "amount": 500.00,
+  "currency": "TRY"
 }

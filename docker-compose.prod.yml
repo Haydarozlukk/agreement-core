@@ -33,6 +33,15 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       ADMIN_BOOTSTRAP_USERNAME: ${ADMIN_BOOTSTRAP_USERNAME:?ADMIN_BOOTSTRAP_USERNAME is required for first boot}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:?ADMIN_BOOTSTRAP_PASSWORD is required for first boot}
+      PENALTY_DAILY_RATE: ${PENALTY_DAILY_RATE:-0.001}
+      # Stripe is optional: leave STRIPE_SECRET_KEY blank to disable checkout entirely (returns
+      # STRIPE_NOT_CONFIGURED). See docs/stripe-sandbox.md.
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      # Compose doesn't support nesting ${SITE_ADDRESS} inside another variable's default, so these
+      # have no computed default — set them explicitly in .env once Stripe is in use.
+      STRIPE_SUCCESS_URL: ${STRIPE_SUCCESS_URL:-}
+      STRIPE_CANCEL_URL: ${STRIPE_CANCEL_URL:-}
 
   frontend:
     build:

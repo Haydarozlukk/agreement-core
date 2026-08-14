@@ -34,13 +34,15 @@ customer-facing login. A React admin app in [`frontend/`](frontend) consumes the
 
 ## Deliberate non-goals
 
-The MVP does not include Kafka, Redis, microservices, payment gateways, webhooks, interest,
-penalties, currency conversion, early-settlement discounts, refunds, chargebacks, accounting ledger
-entries, document storage, notifications, or active-agreement amendments.
+The MVP does not include Kafka, Redis, microservices, currency conversion, early-settlement
+discounts, refunds, chargebacks, document storage, notifications, or active-agreement amendments. A
+collectible
+(rather than informational) late-payment penalty is also deferred — see
+[ADR 0008](docs/adr/0008-late-payment-penalty.md).
 
-These capabilities are deferred so the first release can prove the correctness of the agreement and
-payment domain. The exclusions are architectural sequencing decisions, not assumptions that these
-features are unimportant in production.
+These capabilities are deferred so the release can keep proving the correctness of the agreement and
+payment domain before taking on more surface area. The exclusions are architectural sequencing
+decisions, not assumptions that these features are unimportant in production.
 
 ## Core business rules
 
@@ -57,6 +59,11 @@ features are unimportant in production.
 - An external payment reference can be recorded only once.
 - A future-dated payment is rejected.
 - Closing an agreement and recording its payment allocations form one database transaction.
+- A payment can be reversed at most once; the reversal restores the installment balances it affected
+  and reopens the agreement if it was closed by that payment. The original payment record is never
+  mutated.
+- Accrued penalty is derived at read time from overdue installments; it does not affect
+  `remainingBalance` or any stored amount.
 
 ## Status model
 
@@ -136,6 +143,10 @@ com.agreementcore
 │   ├── application
 │   ├── infrastructure
 │   └── api
+├── ledger
+│   ├── domain
+│   ├── application
+│   └── infrastructure
 └── shared
     ├── domain
     ├── application
@@ -153,6 +164,7 @@ the application/domain side. The domain model has no Spring or persistence annot
 - Spring Web, Bean Validation, and RFC 9457 Problem Details
 - Spring Data JPA, PostgreSQL, and Flyway
 - springdoc-openapi (Swagger UI, authenticated)
+- stripe-java (sandboxed Checkout + webhook integration)
 - JUnit 5, AssertJ, MockMvc, H2, and PostgreSQL Testcontainers
 - React + Vite + TypeScript admin frontend ([`frontend/`](frontend))
 - Docker Compose, Docker (production images + Caddy reverse proxy), and GitHub Actions (CI + CD)

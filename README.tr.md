@@ -35,13 +35,14 @@ kullanır.
 
 ## Bilinçli olarak kapsam dışında bırakılanlar
 
-MVP; Kafka, Redis, mikroservisler, ödeme gateway'leri, webhook'lar, faiz, gecikme cezası, döviz
-dönüşümü, erken kapama indirimi, iade, chargeback, muhasebe defteri, belge depolama, bildirimler veya
-aktif sözleşme revizyonlarını içermez.
+MVP; Kafka, Redis, mikroservisler, döviz dönüşümü, erken kapama indirimi, iade, chargeback, belge
+depolama, bildirimler veya aktif sözleşme revizyonlarını içermez. Tahsil edilebilir (bilgilendirme
+amaçlı değil) bir gecikme cezası da ertelenmiştir — bkz.
+[ADR 0008](docs/adr/0008-late-payment-penalty.md).
 
-Bu özellikler, ilk sürümün sözleşme ve ödeme domain'inin doğruluğunu kanıtlamaya odaklanabilmesi için
-ertelenmiştir. Bunların kapsam dışında olması üretimde önemsiz oldukları anlamına gelmez; bilinçli bir
-mimari sıralama kararıdır.
+Bu özellikler, sürümün sözleşme ve ödeme domain'inin doğruluğunu kanıtlamaya odaklanmaya devam
+edebilmesi için daha fazla kapsam almadan önce ertelenmiştir. Bunların kapsam dışında olması üretimde
+önemsiz oldukları anlamına gelmez; bilinçli bir mimari sıralama kararıdır.
 
 ## Temel iş kuralları
 
@@ -58,6 +59,10 @@ mimari sıralama kararıdır.
 - Bir dış ödeme referansı yalnızca bir kez kaydedilebilir.
 - Gelecek tarihli ödeme reddedilir.
 - Sözleşmenin kapanması ve ödeme dağıtımlarının kaydedilmesi tek veritabanı transaction'ında gerçekleşir.
+- Bir ödeme en fazla bir kez ters kaydedilebilir; ters kayıt, etkilediği taksit bakiyelerini geri
+  yükler ve sözleşme bu ödemeyle kapanmışsa yeniden açar. Orijinal ödeme kaydı asla değiştirilmez.
+- Tahakkuk eden ceza, sorgu anında gecikmiş taksitlerden türetilir; `remainingBalance` veya kayıtlı
+  herhangi bir tutarı etkilemez.
 
 ## Durum modeli
 
@@ -132,8 +137,19 @@ com.agreementcore
 │   ├── application
 │   ├── infrastructure
 │   └── api
+├── user
+│   ├── domain
+│   ├── application
+│   ├── infrastructure
+│   └── api
+├── ledger
+│   ├── domain
+│   ├── application
+│   └── infrastructure
 └── shared
-    └── domain
+    ├── domain
+    ├── application
+    └── infrastructure
 ```
 
 Bağımlılık yönü `API -> Application -> Domain` şeklindedir. Infrastructure katmanı, application/domain
@@ -147,6 +163,7 @@ tarafından sahip olunan port'ları uygular. Domain modelinde Spring veya persis
 - Spring Web, Bean Validation ve RFC 9457 Problem Details
 - Spring Data JPA, PostgreSQL ve Flyway
 - springdoc-openapi (Swagger UI, kimlik doğrulamalı)
+- stripe-java (sandbox modunda Checkout + webhook entegrasyonu)
 - JUnit 5, AssertJ, MockMvc, H2 ve PostgreSQL Testcontainers
 - React + Vite + TypeScript yönetim paneli ([`frontend/`](frontend))
 - Docker Compose, Docker (üretim image'ları + Caddy reverse proxy) ve GitHub Actions (CI + CD)
